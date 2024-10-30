@@ -11,8 +11,7 @@ static char *font =
 static char *font2[] = {
     /*	"Inconsolata for Powerline:pixelsize=15:antialias=true:autohint=true",
      */
-    /*	"Hack Nerd Font Mono:pixelsize=15:antialias=true:autohint=true", */
-};
+    /*	"Hack Nerd Font Mono:pixelsize=15:antialias=true:autohint=true", */};
 
 static int borderpx = 2;
 
@@ -31,7 +30,10 @@ char *scroll = NULL;
 char *stty_args = "stty raw pass8 nl -echo -iexten -cstopb 38400";
 
 /* identification sequence returned in DA and DECID */
-char *vtiden = "\033[?6c";
+char *vtiden = "\033[?62;4c"; /* VT200 family (62) with sixel (4) */
+
+/* sixel rgb byte order: LSBFirst or MSBFirst */
+int const sixelbyteorder = LSBFirst;
 
 /* Kerning / character bounding-box multipliers */
 static float cwscale = 1.0;
@@ -61,7 +63,7 @@ int allowwindowops = 0;
  * near minlatency, but it waits longer for slow updates to avoid partial draw.
  * low minlatency will tear/flicker more, as it can "detect" idle too early.
  */
-static double minlatency = 8;
+static double minlatency = 2;
 static double maxlatency = 33;
 
 /*
@@ -115,37 +117,39 @@ unsigned int tabspaces = 8;
 
 /* bg opacity */
 float alpha = 0.8;
+float alphaUnfocused = 0.6;
 
 /* Red flavour colors */
 
 /* Terminal colors (16 first used in escape sequence) */
 /* static const char *colorname[] = { */
-/*   /1* 8 normal colors *1/ */
-/*   [0] = "#180a0a", /1* black   *1/ */
-/*   [1] = "#5D284F", /1* red     *1/ */
-/*   [2] = "#5A475F", /1* green   *1/ */
-/*   [3] = "#9B0830", /1* yellow  *1/ */
-/*   [4] = "#E2122E", /1* blue    *1/ */
-/*   [5] = "#9B2551", /1* magenta *1/ */
-/*   [6] = "#E0254C", /1* cyan    *1/ */
-/*   [7] = "#bbbbbb", /1* white   *1/ */
+/*     /1* 8 normal colors *1/ */
+/*     [0] = "#180a0a", /1* black   *1/ */
+/*     [1] = "#5D284F", /1* red     *1/ */
+/*     [2] = "#5A475F", /1* green   *1/ */
+/*     [3] = "#9B0830", /1* yellow  *1/ */
+/*     [4] = "#E2122E", /1* blue    *1/ */
+/*     [5] = "#9B2551", /1* magenta *1/ */
+/*     [6] = "#E0254C", /1* cyan    *1/ */
+/*     [7] = "#bbbbbb", /1* white   *1/ */
 
-/*   /1* 8 bright colors *1/ */
-/*   [8]  = "#9a7276",  /1* black   *1/ */
-/*   [9]  = "#5D284F",  /1* red     *1/ */
-/*   [10] = "#5A475F", /1* green   *1/ */
-/*   [11] = "#9B0830", /1* yellow  *1/ */
-/*   [12] = "#E2122E", /1* blue    *1/ */
-/*   [13] = "#9B2551", /1* magenta *1/ */
-/*   [14] = "#E0254C", /1* cyan    *1/ */
-/*   [15] = "#eeeeee", /1* white   *1/ */
+/*     /1* 8 bright colors *1/ */
+/*     [8] = "#9a7276",  /1* black   *1/ */
+/*     [9] = "#5D284F",  /1* red     *1/ */
+/*     [10] = "#5A475F", /1* green   *1/ */
+/*     [11] = "#9B0830", /1* yellow  *1/ */
+/*     [12] = "#E2122E", /1* blue    *1/ */
+/*     [13] = "#9B2551", /1* magenta *1/ */
+/*     [14] = "#E0254C", /1* cyan    *1/ */
+/*     [15] = "#eeeeee", /1* white   *1/ */
 
-/* 	[255] = 0, */
+/*     [255] = 0, */
 
-/* /1* special colors *1/ */
-/*   [256] = "#0b0a18", /1* background *1/ */
-/*   [257] = "#bbbbbb", /1* foreground *1/ */
-/*   [258] = "#dda4a9",     /1* cursor *1/ */
+/*     /1* special colors *1/ */
+/*     [256] = "#dda4a9", /1* cursor *1/ */
+/*     [257] = "#875156", /1* rev cursor *1/ */
+/*     [258] = "#0b0a18", /1* background *1/ */
+/*     [259] = "#bbbbbb", /1* foreground *1/ */
 /* }; */
 
 /* Purple flavour colors */
@@ -175,20 +179,21 @@ static const char *colorname[] = {
     [255] = 0,
 
     /* special colors */
-    [256] = "#211229", /* background */
-    [257] = "#bbbbbb", /* foreground */
-    [258] = "#bca4dd", /* cursor */
+    [256] = "#bca4dd", /* cursor */
+    [257] = "#5a4080", /* rev cursor */
+    [258] = "#211229", /* background */
+    [259] = "#bbbbbb", /* foreground */
 };
 
 /*
  * Default colors (colorname index)
  * foreground, background, cursor, reverse cursor
  */
-
 unsigned int defaultbg = 0;
-unsigned int defaultfg = 257;
-unsigned int defaultcs = 258;
-unsigned int defaultrcs = 258;
+unsigned int bg = 232, bgUnfocused = 16;
+unsigned int defaultfg = 259;
+unsigned int defaultcs = 256;
+unsigned int defaultrcs = 257;
 
 /*
  * Default shape of cursor
@@ -220,13 +225,6 @@ static unsigned int mousebg = 0;
 static unsigned int defaultattr = 11;
 
 /*
- * Force mouse select/shortcuts while mask is active (when MODE_MOUSE is set).
- * Note that if you want to use ShiftMask with selmasks, set this to an other
- * modifier, set to 0 to not use it.
- */
-static uint forcemousemod = ShiftMask;
-
-/*
  * Xresources preferences to load at startup
  */
 ResourcePref resources[] = {
@@ -247,9 +245,9 @@ ResourcePref resources[] = {
     {"color13", STRING, &colorname[13]},
     {"color14", STRING, &colorname[14]},
     {"color15", STRING, &colorname[15]},
-    {"background", STRING, &colorname[256]},
-    {"foreground", STRING, &colorname[257]},
-    {"cursorColor", STRING, &colorname[258]},
+    {"background", STRING, &colorname[258]},
+    {"foreground", STRING, &colorname[259]},
+    {"cursorColor", STRING, &colorname[256]},
     {"termname", STRING, &termname},
     {"shell", STRING, &shell},
     {"minlatency", INTEGER, &minlatency},
@@ -260,20 +258,29 @@ ResourcePref resources[] = {
     {"borderpx", INTEGER, &borderpx},
     {"cwscale", FLOAT, &cwscale},
     {"chscale", FLOAT, &chscale},
+    {"alpha", FLOAT, &alpha},
+    {"alphaUnfocused", FLOAT, &alphaUnfocused},
 };
+
+/*
+ * Force mouse select/shortcuts while mask is active (when MODE_MOUSE is set).
+ * Note that if you want to use ShiftMask with selmasks, set this to an other
+ * modifier, set to 0 to not use it.
+ */
+static uint forcemousemod = ShiftMask;
 
 /*
  * Internal mouse shortcuts.
  * Beware that overloading Button1 will disable the selection.
  */
 static MouseShortcut mshortcuts[] = {
-    /* mask                 button   function        argument       release */
-    {ShiftMask, Button4, kscrollup, {.i = 1}},
-    {ShiftMask, Button5, kscrolldown, {.i = 1}},
+    /* mask                 button   function        argument       release
+     * screen
+     */
     {XK_ANY_MOD, Button2, selpaste, {.i = 0}, 1},
-    {ShiftMask, Button4, ttysend, {.s = "\033[5;2~"}},
+    {ShiftMask, Button4, kscrollup, {.i = 1}, 0, S_PRI},
+    {ShiftMask, Button5, kscrolldown, {.i = 1}, 0, S_PRI},
     {XK_ANY_MOD, Button4, ttysend, {.s = "\031"}},
-    {ShiftMask, Button5, ttysend, {.s = "\033[6;2~"}},
     {XK_ANY_MOD, Button5, ttysend, {.s = "\005"}},
 };
 
@@ -281,8 +288,16 @@ static MouseShortcut mshortcuts[] = {
 #define MODKEY Mod1Mask
 #define TERMMOD (ControlMask | ShiftMask)
 
+static char *openurlcmd[] = {"/bin/sh", "-c",
+                             "xurls | dmenu -l 10 -w $WINDOWID | xargs -r open",
+                             "externalpipe", NULL};
+
+static char *setbgcolorcmd[] = {"/bin/sh", "-c", "printf '\033]11;#008000\007'",
+                                "externalpipein", NULL};
+
 static Shortcut shortcuts[] = {
-    /* mask                 keysym          function        argument */
+    /* mask                 keysym          function         argument   screen
+     */
     {XK_ANY_MOD, XK_Break, sendbreak, {.i = 0}},
     {ControlMask, XK_Print, toggleprinter, {.i = 0}},
     {ShiftMask, XK_Print, printscreen, {.i = 0}},
@@ -292,11 +307,16 @@ static Shortcut shortcuts[] = {
     {TERMMOD, XK_Home, zoomreset, {.f = 0}},
     {TERMMOD, XK_C, clipcopy, {.i = 0}},
     {TERMMOD, XK_V, clippaste, {.i = 0}},
+    {TERMMOD, XK_O, changealpha, {.f = +0.05}},
+    {TERMMOD, XK_P, changealpha, {.f = -0.05}},
+    //{ TERMMOD,              XK_,           changealphaunfocused, {.f = +0.05}
+    //}, { TERMMOD,              XK_,           changealphaunfocused, {.f =
+    //-0.05} },
+    {ShiftMask, XK_Page_Up, kscrollup, {.i = -1}, S_PRI},
+    {ShiftMask, XK_Page_Down, kscrolldown, {.i = -1}, S_PRI},
     {TERMMOD, XK_Y, selpaste, {.i = 0}},
     {ShiftMask, XK_Insert, selpaste, {.i = 0}},
     {TERMMOD, XK_Num_Lock, numlock, {.i = 0}},
-    {ShiftMask, XK_Page_Up, kscrollup, {.i = -1}},
-    {ShiftMask, XK_Page_Down, kscrolldown, {.i = -1}},
 };
 
 /*
@@ -567,4 +587,3 @@ static uint selmasks[] = {
 static char ascii_printable[] = " !\"#$%&'()*+,-./0123456789:;<=>?"
                                 "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_"
                                 "`abcdefghijklmnopqrstuvwxyz{|}~";
-
